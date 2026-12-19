@@ -342,7 +342,7 @@ export function SettingsPage({
                     {[3, 5, 8].map(n => <option key={n} value={n}>{n}</option>)}
                   </select>
                 </Row>
-                <Row title="Maximum tools per response" desc="Limit repeat searches and connector actions. Each external action still requires approval.">
+                <Row title="Maximum tools per response" desc="Limit repeat searches and connector actions. Each external action asks first unless you accepted that tool for the session or always.">
                   <select aria-label="Maximum tools per response" value={s.toolMaxCalls ?? 12} onChange={e => onChange({ toolMaxCalls: Number(e.target.value) })}>
                     {[1, 2, 3, 6, 12, 24].map(n => <option key={n} value={n}>{n}</option>)}
                   </select>
@@ -353,9 +353,22 @@ export function SettingsPage({
                   </select>
                 </Row>
                 <Label>Permissions</Label>
-                <Row title="Ask before a tool sends anything off this PC" desc="Prometheus always asks before sending the exact search query or running a connector tool.">
+                <Row title="Ask before a tool sends anything off this PC" desc="Prometheus asks before sending a search query or running a connector tool, unless you chose Accept for session (until Prometheus closes) or Always accept.">
                   <Badge tone="ok">On</Badge>
                 </Row>
+                <Row title="Always accepted tools" desc={(s.toolGrants ?? []).length ? "These tools run without asking. Remove one to be asked again." : "None yet. Choose Always accept in a tool request to add one."}>
+                  {(s.toolGrants ?? []).length > 0 && <Button size="sm" variant="secondary" onClick={() => onChange({ toolGrants: [] })}>Remove all</Button>}
+                </Row>
+                {(s.toolGrants ?? []).length > 0 && (
+                  <div className="mb-2 flex flex-col gap-1.5" data-testid="tool-grants">
+                    {(s.toolGrants ?? []).map(g => (
+                      <div key={g.key} className="flex items-center gap-3 rounded-item border border-line px-3.5 py-2">
+                        <div className="min-w-0 flex-1 truncate text-[13px] text-tx" title={g.key}>{g.label}</div>
+                        <Button size="sm" variant="ghost" aria-label={"Remove " + g.label} onClick={() => onChange({ toolGrants: (s.toolGrants ?? []).filter(x => x.key !== g.key) })}>Remove</Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <Label>Connectors</Label>
                 <ConnectorSettings settings={s} onChange={onChange}/>
               </>

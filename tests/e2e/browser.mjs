@@ -27,7 +27,7 @@ try{
   await composer.press("Enter");
   await page.getByRole("dialog",{name:"Allow page access?"}).waitFor();
   assert.equal(await page.evaluate(()=>window.__browserReads??0),0);
-  await page.getByRole("button",{name:"Allow",exact:true}).last().click();
+  await page.getByRole("button",{name:"Accept once",exact:true}).last().click();
   await page.getByText("The page contains example content.",{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.__browserReads),1);
   await panel.getByRole("button",{name:"Close browser",exact:true}).click();

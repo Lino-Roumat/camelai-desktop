@@ -84,6 +84,7 @@ export function connectorDefinitions(configs: ConnectorConfig[], localOnly: bool
         description: connectorLabel(config.kind) + " (external): " + describe(tool),
         schema: tool.schema,
         risk: "sensitive",
+        grant: { key: "connector_" + config.kind + "_" + tool.name + "@" + address, label: connectorLabel(config.kind) + ": " + tool.name + (config.kind === "mcp" ? " (" + address + ")" : "") },
         validate: args => validateConnectorArgs(tool.schema,args),
         approval: args => "Allow " + connectorLabel(config.kind) + " tool " + tool.name + " at " + address + "?\n\nArguments: " + JSON.stringify(args,null,2) +
           "\n\nThis may read or change data. Results go to " + (remoteModel ? "the selected remote model" : "your local model") + ". The answer is saved in chat history; later use of a remote model may send that history.",

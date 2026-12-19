@@ -28,6 +28,7 @@ export function webSearchTool(settings: Settings, requestId: string): ToolDefini
     description: 'Search current public information. Arguments: {"query":"short public search terms"}.',
     schema: { type: "object", properties: { query: { type: "string", description: "Short public search terms", maxLength: 300 } }, required: ["query"], additionalProperties: false },
     risk: "external",
+    grant: { key: "web_search", label: "Web search" },
     validate(args) {
       if (Object.keys(args).length !== 1 || typeof args.query !== "string" ||
           !args.query.trim() || args.query.length > 300 || /[\u0000-\u001f\u007f]/.test(args.query)) throw Error("Invalid web search query.");
