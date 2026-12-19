@@ -34,19 +34,68 @@ try {
   await submit("Find my repository");
   await page.getByText("Allow connector tool?",{exact:true}).waitFor();
   assert.equal(await count(),0);
-  await page.getByRole("button",{name:"Cancel",exact:true}).last().click();
+  await page.getByRole("button",{name:"Deny",exact:true}).last().click();
   await stop.waitFor({state:"detached"});
   assert.equal(await count(),0);
   await newChat();
   await page.evaluate(c=>window.__replies=[c,"Repository found."],call);
   await submit("Find my repository again");
   await page.getByText("Allow connector tool?",{exact:true}).waitFor();
-  await page.getByRole("button",{name:"Allow",exact:true}).last().click();
+  await page.getByRole("button",{name:"Accept once",exact:true}).last().click();
   await page.getByText("Repository found.",{exact:true}).waitFor();
   await stop.waitFor({state:"detached"});
   assert.equal(await count(),1);
   assert.equal(await page.evaluate(()=>window.__connectorCalls[0].arguments.query),"Prometheus");
   assert.doesNotMatch(JSON.stringify(await page.evaluate(()=>window.__chatReqs)),/fake-credential-test/);
+  // Accept for session: asked once, then the same tool runs without a prompt.
+  await newChat();
+  await page.evaluate(c=>window.__replies=[c,"Session one."],call);
+  await submit("Find it for this session");
+  await page.getByText("Allow connector tool?",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Accept for session",exact:true}).last().click();
+  await page.getByText("Session one.",{exact:true}).waitFor();
+  await stop.waitFor({state:"detached"});
+  await newChat();
+  await page.evaluate(c=>window.__replies=[c,"Session two."],call);
+  await submit("Find it again without asking");
+  await page.getByText("Session two.",{exact:true}).waitFor();
+  await stop.waitFor({state:"detached"});
+  assert.equal(await page.getByText("Allow connector tool?",{exact:true}).count(),0);
+  assert.equal(await count(),3);
+  await settings();
+  assert.equal(await page.getByTestId("tool-grants").count(),0,"session approval is not saved forever");
+  // Restarting ends the session: asked again. Always accept survives a restart.
+  await page.reload();await composer.waitFor();
+  await newChat();
+  await page.evaluate(c=>window.__replies=[c,"Always one."],call);
+  await submit("Find it after restart");
+  await page.getByText("Allow connector tool?",{exact:true}).waitFor();
+  if(process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+"/approval-dialog.png"});
+  await page.getByRole("button",{name:"Always accept",exact:true}).last().click();
+  await page.getByText("Always one.",{exact:true}).waitFor();
+  await stop.waitFor({state:"detached"});
+  await page.reload();await composer.waitFor();
+  await newChat();
+  await page.evaluate(c=>window.__replies=[c,"Always two."],call);
+  await submit("Find it with no prompt");
+  await page.getByText("Always two.",{exact:true}).waitFor();
+  await stop.waitFor({state:"detached"});
+  assert.equal(await count(),1,"ran without a prompt after restart");
+  await settings();
+  const grants=page.getByTestId("tool-grants");
+  await grants.getByText("GitHub: search_repositories",{exact:true}).waitFor();
+  if(process.env.SHOTS) { await grants.scrollIntoViewIfNeeded(); await page.screenshot({path:process.env.SHOTS+"/always-accepted.png"}); }
+  await grants.getByRole("button",{name:"Remove GitHub: search_repositories"}).click();
+  await grants.waitFor({state:"detached"});
+  await page.reload();await composer.waitFor();
+  await newChat();
+  await page.evaluate(c=>window.__replies=[c,"Asked again."],call);
+  await submit("Find it once more");
+  await page.getByText("Allow connector tool?",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Accept once",exact:true}).last().click();
+  await page.getByText("Asked again.",{exact:true}).waitFor();
+  await stop.waitFor({state:"detached"});
+  await settings();
   await settings();
   await page.getByRole("switch",{name:"Local-only tools"}).click();
   await newChat();
@@ -69,7 +118,7 @@ try {
   await submit("Create a private test repository");
   await page.getByText("Allow connector tool?",{exact:true}).waitFor();
   assert.equal(await count(),1);
-  await page.getByRole("button",{name:"Allow",exact:true}).last().click();
+  await page.getByRole("button",{name:"Accept once",exact:true}).last().click();
   await page.getByText("Repository created.",{exact:true}).waitFor();
   await stop.waitFor({state:"detached"});
   assert.equal(await count(),2);
@@ -82,7 +131,7 @@ try {
   await submit("Audit the whole repository");
   for(let i=0;i<4;i++){
     await page.getByText("Allow connector tool?",{exact:true}).waitFor();
-    await page.getByRole("button",{name:"Allow",exact:true}).last().click();
+    await page.getByRole("button",{name:"Accept once",exact:true}).last().click();
     await page.waitForFunction(n=>(window.__connectorCalls?.length??0)>=n,i+3);
   }
   await page.getByText("Audit sections reviewed.",{exact:true}).waitFor();

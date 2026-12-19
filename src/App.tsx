@@ -1,5 +1,5 @@
 import { explicitSearch, nativeDefinitions, nativeExchange, nativeUnsupported, NativeCallBuffer, type NativeCall, type NativeTool } from "./lib/nativeTools";
-import { ToolSession, parseToolCall, resolveToolCall, isToolCandidate, toolInstructions, boundedInt, type ToolSource, type ToolCall, type ToolOutput } from "./lib/toolCore";
+import { ToolSession, ToolGrants, type ApprovalChoice, parseToolCall, resolveToolCall, isToolCandidate, toolInstructions, boundedInt, type ToolSource, type ToolCall, type ToolOutput } from "./lib/toolCore";
 import { sameSearchSetup, webSearchReady, webSearchTool, webSourceLinks } from "./lib/webSearch";
 import { availableConnectorTools } from "./lib/connectors";
 import { Globe } from "lucide-react";
@@ -276,7 +276,7 @@ export default function App() {
   const [summarizing, setSummarizing] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
 
-  const [toolApproval, setToolApproval] = useState<{ detail: string; web: boolean; browser?: boolean; resolve: (approved: boolean) => void } | null>(null);
+  const [toolApproval, setToolApproval] = useState<{ detail: string; web: boolean; browser?: boolean; label: string; resolve: (choice: ApprovalChoice) => void } | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => void | Promise<void> } | null>(null);
   const [projectDialog, setProjectDialog] = useState<{ project: Project | null } | null>(null);
   const [promptsDialog, setPromptsDialog] = useState<{ initial: { title: string; content: string } | null } | null>(null);
@@ -291,6 +291,10 @@ export default function App() {
     setSettings((s) => ({ ...s, ...patch }));
     db.saveSettingsPatch(patch);
   }, []);
+  // "Accept for session" lasts until Prometheus closes; "Always accept" is saved in settings.toolGrants.
+  const toolGrants = useRef<ToolGrants | null>(null);
+  toolGrants.current ??= new ToolGrants(() => settingsRef.current.toolGrants ?? [],
+    grant => patchSettings({ toolGrants: [...(settingsRef.current.toolGrants ?? []), grant] }));
   // llama.cpp: found, started and watched here; its models come in through the "llamacpp" provider record.
   const llama = useLlamaEngine(settingsRef, patchSettings, loaded);
   const openEngines = (engine?: EngineId) => openModelSettings("pc", undefined, engine);
@@ -739,11 +743,17 @@ export default function App() {
           let approvalIsWeb = true;
           let approvalIsBrowser=false;
           const session = new ToolSession(definitions, toolEnabled,
-            detail => new Promise<boolean>(resolve => {
+            (detail, grant) => new Promise<boolean>(resolve => {
               if (run.stopped) { resolve(false); return; }
-              const finish = (approved: boolean) => { setToolApproval(null); resolve(approved); };
-              setToolApproval({ detail, web: approvalIsWeb, browser:approvalIsBrowser, resolve: finish });
-              void run.stopSignal.then(() => finish(false));
+              let done = false;
+              const finish = (choice: ApprovalChoice) => {
+                if (done) return;
+                done = true;
+                setToolApproval(null);
+                resolve(!run.stopped && toolGrants.current!.record(grant, choice));
+              };
+              setToolApproval({ detail, web: approvalIsWeb, browser:approvalIsBrowser, label: grant.label, resolve: finish });
+              void run.stopSignal.then(() => finish("deny"));
             }),
             event => {
               if (run.stopped) return;
@@ -755,7 +765,7 @@ export default function App() {
               else if (event.status === "done") showChatNotice(chat.id, "");
               else if (event.status === "denied") showChatNotice(chat.id, browser?"Page access was declined.":web ? "Web search was declined." : "Connector permission was declined.");
               else if (event.status === "error") showChatNotice(chat.id, browser?"Page reading failed.":web ? "Web search failed." : "Connector tool failed.");
-            }, abortTools.signal, toolSettings.toolTimeoutMs ?? 15000, maxCalls);
+            }, abortTools.signal, toolSettings.toolTimeoutMs ?? 15000, maxCalls, grant => toolGrants.current!.allowed(grant));
           const generate = async (messages: ChatMsg[], toolRound: boolean, id: string, tools?: NativeTool[]) => {
             updateRun(run, { phase: "streaming", activeRequestId: id, activity: undefined });
             let raw = "";
@@ -2103,12 +2113,15 @@ export default function App() {
       )}
 
       {toolApproval && (
-        <Modal title={toolApproval.browser?"Allow page access?":toolApproval.web ? "Allow web search?" : "Allow connector tool?"} onClose={() => toolApproval.resolve(false)}
-          footer={<>
-            <Button variant="secondary" onClick={() => toolApproval.resolve(false)}>Cancel</Button>
-            <Button onClick={() => toolApproval.resolve(true)}>{toolApproval.web ? "Search" : "Allow"}</Button>
-          </>}>
+        <Modal wide title={toolApproval.browser?"Allow page access?":toolApproval.web ? "Allow web search?" : "Allow connector tool?"} onClose={() => toolApproval.resolve("deny")}
+          footer={<div className="flex w-full flex-wrap items-center gap-2" data-testid="tool-approval-actions">
+            <Button variant="ghost" className="mr-auto" onClick={() => toolApproval.resolve("deny")}>Deny</Button>
+            <Button variant="primary" title="Approve this request only" onClick={() => toolApproval.resolve("once")}>Accept once</Button>
+            <Button variant="secondary" title="Don't ask again for this tool until Prometheus closes" onClick={() => toolApproval.resolve("session")}>Accept for session</Button>
+            <Button variant="secondary" title="Never ask again for this tool (undo in Settings > Tools & Connectors)" onClick={() => toolApproval.resolve("always")}>Always accept</Button>
+          </div>}>
           <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-mu">{toolApproval.detail}</p>
+          <p className="mt-3 text-[12.5px] leading-relaxed text-fa">"Accept for session" and "Always accept" apply to <span className="font-medium text-mu">{toolApproval.label}</span> with any arguments. You can remove always-accepted tools in Settings &gt; Tools &amp; Connectors.</p>
         </Modal>
       )}
 

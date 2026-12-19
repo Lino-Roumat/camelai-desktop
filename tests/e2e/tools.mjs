@@ -22,7 +22,7 @@ const submit = async text => {
   await composer.press("Enter");
 };
 const requests = () => page.evaluate(() => window.__searchReqs?.length ?? 0);
-const allow = async () => { await page.getByRole("button",{name:"Search",exact:true}).last().click(); };
+const allow = async () => { await page.getByRole("button",{name:"Accept once",exact:true}).last().click(); };
 try {
   await page.goto(process.env.APP_URL ?? "http://localhost:1420");
   await composer.waitFor();
@@ -62,7 +62,7 @@ try {
   await submit("/search public query");
   await page.getByText("Allow web search?",{exact:true}).waitFor();
   assert.equal(await requests(),0);
-  await page.getByRole("button",{name:"Cancel",exact:true}).last().click();
+  await page.getByRole("button",{name:"Deny",exact:true}).last().click();
   await stop.waitFor({state:"detached"});
   assert.equal(await requests(),0);
   await newChat();

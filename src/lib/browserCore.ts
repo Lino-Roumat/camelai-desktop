@@ -21,12 +21,19 @@ export function displayBrowserAddress(value:string):string {
 export function sameBrowserPage(a:BrowserPage|null,b:BrowserPage|null) {
   return !!a && !!b && !a.loading && !b.loading && a.url===b.url && a.revision===b.revision;
 }
+/** Page access is remembered per website, never for every site at once. */
+export function pageGrant(url:string) {
+  let site=url;
+  try { const u=new URL(url); site=u.protocol==="file:"?"local files":u.host||u.protocol; } catch { /* keep raw */ }
+  return {key:"browser_read_page@"+site,label:"Read pages on "+site};
+}
 export function browserPageTool(page:BrowserPage,remote:boolean,read:(p:BrowserPage,signal:AbortSignal)=>Promise<BrowserText>):ToolDefinition {
   return {
     name:"browser_read_page",
     description:"Read the current open browser page only when the user asks about it. Returns rendered page text, not passwords or form input values. No arguments.",
     schema:{type:"object",properties:{},additionalProperties:false},
     risk:"sensitive",
+    grant:pageGrant(page.url),
     validate:args=>{if(Object.keys(args).length)throw Error("Page reading accepts no arguments.");return {};},
     approval:()=> "Read text from "+displayBrowserAddress(page.url)+"?\n\nVisible information may be private. Page text will be sent to "+(remote?"your selected remote AI provider":"your local AI model")+". Password fields, form values and cookies are not collected. The model's answer is saved in this chat.",
     execute:async(_args,signal)=>{

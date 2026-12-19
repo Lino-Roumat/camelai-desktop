@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ToolSession, parseToolCall, resolveToolCall, isToolCandidate, boundedInt } from "../../src/lib/toolCore.ts";
+import { ToolSession, ToolGrants, parseToolCall, resolveToolCall, isToolCandidate, boundedInt } from "../../src/lib/toolCore.ts";
 const call = { name: "test", arguments: { query: "hello" } };
 function setup({enabled = true, approved = true, risk = "external", execute = async () => ({text:"ok"}), signal = new AbortController().signal} = {}) {
   const events = [];
@@ -74,4 +74,38 @@ test("Qwen's bare tool JSON is recognized, but mixed prose and arbitrary aliases
   assert.equal(parseToolCall(raw + raw), null);
   assert.equal(parseToolCall('{"tool":"github_repo_tree","arguments":[] }'), null);
   assert.equal(resolveToolCall({name:"github_write_file",arguments:{}}, []).name,"github_write_file");
+});
+test("accept for session and always accept skip the prompt for that tool only", async () => {
+  const saved = [];
+  const grants = new ToolGrants(() => saved, g => saved.push(g));
+  const mk = (name) => ({name, description:name, risk:"sensitive", grant:{key:name+"@host", label:name}, validate:a=>a, approval:()=>name, execute:async()=>({text:"ok"})});
+  const tools = [mk("a"), mk("b")];
+  let prompts = 0;
+  let answer = "session";
+  const session = new ToolSession(tools, () => true, async (_d, grant) => { prompts++; return grants.record(grant, answer); }, () => {}, new AbortController().signal, 1000, 10, g => grants.allowed(g));
+  await session.run({name:"a", arguments:{n:1}});
+  await session.run({name:"a", arguments:{n:2}});
+  assert.equal(prompts, 1, "session approval reused");
+  assert.deepEqual(saved, []);
+  answer = "always";
+  await session.run({name:"b", arguments:{n:1}});
+  assert.equal(prompts, 2);
+  assert.deepEqual(saved, [{key:"b@host", label:"b"}]);
+  grants.forget();
+  await session.run({name:"b", arguments:{n:2}});
+  assert.equal(prompts, 2, "always approval survives a new session");
+  answer = "once";
+  await session.run({name:"a", arguments:{n:3}});
+  await session.run({name:"a", arguments:{n:4}});
+  assert.equal(prompts, 4, "once approves only the current request");
+  answer = "deny";
+  const events = [];
+  const s2 = new ToolSession([mk("c")], () => true, async (_d, g) => grants.record(g, answer), e => events.push(e.status), new AbortController().signal, 1000, 1, g => grants.allowed(g));
+  assert.match((await s2.run({name:"c", arguments:{}})).text, /declined/);
+  assert.equal(grants.allowed({key:"c@host"}), false);
+});
+test("connector and page grants are tied to their destination", async () => {
+  const { pageGrant } = await import("../../src/lib/browserCore.ts");
+  assert.equal(pageGrant("https://github.com/a/b?x=1").key, "browser_read_page@github.com");
+  assert.notEqual(pageGrant("https://evil.example/").key, pageGrant("https://github.com/").key);
 });

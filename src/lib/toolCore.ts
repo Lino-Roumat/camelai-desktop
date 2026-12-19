@@ -11,8 +11,35 @@ export type ToolDefinition = {
   risk: "read" | "external" | "sensitive" | "destructive";
   validate: (args: Record<string, unknown>) => Record<string, unknown>;
   approval: (args: Record<string, unknown>) => string;
+  /** What "Accept for session" / "Always accept" remembers. Defaults to the tool name. */
+  grant?: ToolGrant;
   execute: (args: Record<string, unknown>, signal: AbortSignal) => Promise<ToolOutput>;
 };
+/** A remembered permission: key identifies the tool (and its destination), label is shown in Settings. */
+export type ToolGrant = { key: string; label: string };
+export type ApprovalChoice = "deny" | "once" | "session" | "always";
+export function toolGrant(tool: Pick<ToolDefinition, "name" | "grant">): ToolGrant {
+  return tool.grant ?? { key: tool.name, label: tool.name };
+}
+/** Remembers tools approved for this app session and, through `persist`, ones approved forever. */
+export class ToolGrants {
+  private session = new Set<string>();
+  private always: () => ToolGrant[];
+  private persist: (grant: ToolGrant) => void;
+  constructor(always: () => ToolGrant[], persist: (grant: ToolGrant) => void) {
+    this.always = always;
+    this.persist = persist;
+  }
+  allowed(grant: ToolGrant) {
+    return this.session.has(grant.key) || this.always().some(g => g.key === grant.key);
+  }
+  record(grant: ToolGrant, choice: ApprovalChoice) {
+    if (choice === "session") this.session.add(grant.key);
+    if (choice === "always" && !this.always().some(g => g.key === grant.key)) this.persist(grant);
+    return choice !== "deny";
+  }
+  forget(key?: string) { if (key === undefined) this.session.clear(); else this.session.delete(key); }
+}
 export const TOOL_PREFIX = "<tool_call>";
 export function parseToolCall(text: string): ToolCall | null {
   const whole = text.trim().replace(/^```(?:xml|json)?\s*\n([\s\S]*?)\n```$/i, "$1").trim();
@@ -54,14 +81,16 @@ export class ToolSession {
   get remaining() { return Math.max(0, this.maxCalls - this.used); }
   private tools: ToolDefinition[];
   private enabled: (name: string) => boolean;
-  private approve: (detail: string) => Promise<boolean>;
+  private approve: (detail: string, grant: ToolGrant) => Promise<boolean>;
+  private preapproved: (grant: ToolGrant) => boolean;
   private notify: (event: ToolEvent) => void;
   private signal: AbortSignal;
   private timeoutMs: number;
   private maxCalls: number;
   constructor(tools: ToolDefinition[], enabled: (name: string) => boolean,
-    approve: (detail: string) => Promise<boolean>, notify: (event: ToolEvent) => void,
-    signal: AbortSignal, timeoutMs: number, maxCalls = 1) {
+    approve: (detail: string, grant: ToolGrant) => Promise<boolean>, notify: (event: ToolEvent) => void,
+    signal: AbortSignal, timeoutMs: number, maxCalls = 1, preapproved: (grant: ToolGrant) => boolean = () => false) {
+    this.preapproved = preapproved;
     this.tools = tools;
     this.enabled = enabled;
     this.approve = approve;
@@ -93,9 +122,10 @@ export class ToolSession {
       if (this.seen.has(key)) throw new Error("This tool request has already been attempted.");
       this.seen.add(key);
       this.used++;
-      if (tool.risk !== "read") {
+      const grant = toolGrant(tool);
+      if (tool.risk !== "read" && !this.preapproved(grant)) {
         emit("approval");
-        if (!(await race(this.approve(tool.approval(args))))) {
+        if (!(await race(this.approve(tool.approval(args), grant)))) {
           emit("denied");
           return { text: "The user declined permission. No action was performed." };
         }

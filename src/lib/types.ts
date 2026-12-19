@@ -121,6 +121,8 @@ export interface Settings {
   webSearchResults?: number;
   toolMaxCalls?: number;
   toolTimeoutMs?: number;
+  /** Tools the person chose "Always accept" for; they run without asking. */
+  toolGrants?: { key: string; label: string }[];
   connectors?: ConnectorConfig[];
   /** Blocks connector and online search calls, without changing the selected model. */
   localToolsOnly?: boolean;
@@ -180,6 +182,7 @@ export const DEFAULT_SETTINGS: Settings = {
   webSearchResults: 5,
   toolMaxCalls: 12,
   toolTimeoutMs: 15000,
+  toolGrants: [],
   connectors: [],
   localToolsOnly: false,
   providers: [],
