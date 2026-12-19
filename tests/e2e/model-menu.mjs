@@ -96,6 +96,8 @@ await page.screenshot({ path: "/tmp/mm-settings-providers.png" });
 await page.keyboard.press("Control+n");
 await page.waitForSelector("textarea");
 await page.click(menu);
+// The new provider's models load in the background; wait for them instead of racing the first render.
+await page.waitForSelector('[data-testid="model-filter-ollama"]', { timeout: 10000 }).catch(() => {});
 check("menu shows filter chips now there are two places", (await page.locator('[data-testid^="model-filter-"]').count()) === 3);
 check("server group has the Local tag", (await page.locator('[role="listbox"] >> text=Local').count()) >= 2);
 await page.click('[data-testid="model-filter-ollama"]');
